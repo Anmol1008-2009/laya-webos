@@ -20,8 +20,12 @@ jobs:
         run: docker build -t laya-webos-build .
       - name: Cross-compile for armv7-unknown-linux-gnueabi
         run: |
-          docker run --rm -v "$PWD:/work" laya-webos-build \
+          docker run --rm -v "$PWD:/work" laya-webos-build bash -c '
+            set -euo pipefail
+            cargo fetch --target armv7-unknown-linux-gnueabi
+            python3 tools/patch_slint_webos.py "${CARGO_HOME:-/usr/local/cargo}"
             cargo build --release --target armv7-unknown-linux-gnueabi --bin laya-webos
+          '
       - name: Verify ARM ELF and build IPK
         run: |
           docker run --rm -v "$PWD:/work" laya-webos-build bash -c '
