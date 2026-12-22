@@ -1,0 +1,56 @@
+name: Build and Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2 and toolchain deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libgl1-mesa-dev libfontconfig1-dev pkg-config
+          rustup toolchain install 1.98.1 --profile minimal --component rustfmt,clippy
+          rustup override set 1.98.1
+      - run: cargo fmt --all -- --check
+      - run: cargo test --bin laya-webos
+
+  build-webos:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build webOS cross-compile image
+        run: docker build -t laya-webos-build .
+      - name: Cross-compile for armv7-unknown-linux-gnueabi
+        run: |
+          docker run --rm -v "$PWD:/work" laya-webos-build \
+            cargo build --release --target armv7-unknown-linux-gnueabi --bin laya-webos
+      - name: Verify ARM ELF and build IPK (CI artifact only, no release)
+        run: |
+          docker run --rm -v "$PWD:/work" laya-webos-build bash -c '
+            set -euo pipefail
+            crate_dir=$(
+              cargo metadata --format-version 1 --filter-platform armv7-unknown-linux-gnueabi |
+              python3 -c "import json, pathlib, sys
+pkgs = json.load(sys.stdin)[\"packages\"]
+p = next(x for x in pkgs if x[\"name\"] == \"slint-webos\")
+print(pathlib.Path(p[\"manifest_path\"]).parent)"
+            )
+            python3 "$crate_dir/tools/package.py" \
+              --binary target/armv7-unknown-linux-gnueabi/release/laya-webos \
+              --appinfo webos/appinfo.json \
+              --icon webos/icon.png
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: laya-webos-ipk-ci
+          path: dist/*.ipk
+          if-no-files-found: error
+          retention-days: 7
