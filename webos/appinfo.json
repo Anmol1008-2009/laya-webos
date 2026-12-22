@@ -2,7 +2,7 @@
   "id": "io.github.anmol1008.laya",
   "version": "0.1.0",
   "type": "native",
-  "main": "laya-webos",
+  "main": "app",
   "title": "Laya",
   "vendor": "Anmol1008-2009",
   "icon": "icon.png",
