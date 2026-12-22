@@ -51,7 +51,10 @@ impl AudioDecoder {
     pub fn open_file(path: &str) -> Result<Self, String> {
         let file = File::open(path).map_err(|e| format!("open {path}: {e}"))?;
         let mut hint = Hint::new();
-        if let Some(ext) = std::path::Path::new(path).extension().and_then(|e| e.to_str()) {
+        if let Some(ext) = std::path::Path::new(path)
+            .extension()
+            .and_then(|e| e.to_str())
+        {
             hint.with_extension(ext);
         }
         Self::open_source(Box::new(file), hint)
@@ -94,13 +97,10 @@ impl AudioDecoder {
         let sample_rate = params.sample_rate.unwrap_or(48_000);
         let bit_depth = params.bits_per_sample.unwrap_or(0);
         let channels = params.channels.map(|c| c.count() as u32).unwrap_or(2);
-        let duration_ms = params
-            .n_frames
-            .zip(params.time_base)
-            .map(|(frames, tb)| {
-                let t = tb.calc_time(frames);
-                t.seconds * 1000 + (t.frac * 1000.0) as u64
-            });
+        let duration_ms = params.n_frames.zip(params.time_base).map(|(frames, tb)| {
+            let t = tb.calc_time(frames);
+            t.seconds * 1000 + (t.frac * 1000.0) as u64
+        });
 
         let codec = format!("{:?}", params.codec)
             .trim_start_matches("CODEC_TYPE_")
