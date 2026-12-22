@@ -25,7 +25,16 @@ fn track_labels(tracks: &[Track]) -> ModelRc<SharedString> {
     let items: Vec<SharedString> = tracks
         .iter()
         .enumerate()
-        .map(|(i, t)| format!("{}. {} — {} ({})", i + 1, t.title, t.artist, t.quality_badge).into())
+        .map(|(i, t)| {
+            format!(
+                "{}. {} — {} ({})",
+                i + 1,
+                t.title,
+                t.artist,
+                t.quality_badge
+            )
+            .into()
+        })
         .collect();
     ModelRc::new(VecModel::from(items))
 }
