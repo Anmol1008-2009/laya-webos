@@ -83,18 +83,22 @@ fn main() -> Result<(), PlatformError> {
     let app_weak = app.as_weak();
     let timer = Timer::default();
     let mut pos_ms: u64 = 0;
-    timer.start(slint::TimerMode::Repeated, Duration::from_millis(250), move || {
-        if let Some(ui) = app_weak.upgrade() {
-            if !ui.get_is_playing() {
-                return;
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(250),
+        move || {
+            if let Some(ui) = app_weak.upgrade() {
+                if !ui.get_is_playing() {
+                    return;
+                }
+                pos_ms = (pos_ms + 250) % 16_000;
+                ui.set_progress(pos_ms as f32 / 16_000.0);
+                let idx = LyricLine::active_index(&sample_lyrics, pos_ms);
+                ui.set_active_lyric_index(idx as i32);
+                ui.set_active_lyric_text(sample_lyrics[idx].text.clone().into());
             }
-            pos_ms = (pos_ms + 250) % 16_000;
-            ui.set_progress(pos_ms as f32 / 16_000.0);
-            let idx = LyricLine::active_index(&sample_lyrics, pos_ms);
-            ui.set_active_lyric_index(idx as i32);
-            ui.set_active_lyric_text(sample_lyrics[idx].text.clone().into());
-        }
-    });
+        },
+    );
 
     app.run()
 }
