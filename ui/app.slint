@@ -100,10 +100,15 @@ export component App inherits Window {
     in-out property <string> eq-preset: "Flat";
     in-out property <float> crossfade-sec: 3.0;
     in-out property <bool> gapless: true;
+    in-out property <float> volume: 1.0;
+    in-out property <string> quality-badge: "24-bit / 192 kHz FLAC";
 
     callback select-screen(int);
     callback toggle-play();
     callback cycle-eq();
+    callback crossfade-changed(float);
+    callback toggle-gapless();
+    callback volume-changed(float);
 
     // Ambient backdrop gradient inspired by Laya's ArtworkMeshBackdrop.
     Rectangle {
@@ -163,7 +168,7 @@ export component App inherits Window {
                         padding: 12px;
                         spacing: 6px;
                         Text { text: "Midnight Echoes"; color: #f5f5f7; font-size: 17px; font-weight: 600; }
-                        Text { text: "24-bit / 192 kHz FLAC"; color: root.accent-color; font-size: 13px; font-weight: 700; }
+                        Text { text: root.quality-badge; color: root.accent-color; font-size: 13px; font-weight: 700; }
                     }
                 }
             }
@@ -264,7 +269,7 @@ export component App inherits Window {
                     }
 
                     Text { text: "Midnight Echoes"; color: #ffffff; font-size: 30px; font-weight: 800; }
-                    Text { text: "Laya Demo Track · 24-bit / 192 kHz FLAC"; color: #a1a1aa; font-size: 18px; }
+                    Text { text: "Laya · " + root.quality-badge; color: #a1a1aa; font-size: 18px; }
 
                     // Progress bar.
                     Rectangle {
@@ -374,13 +379,54 @@ export component App inherits Window {
                         minimum: 0;
                         maximum: 12;
                         value <=> root.crossfade-sec;
+                        changed(val) => { root.crossfade-changed(val); }
                     }
                 }
 
-                Text {
-                    text: "Gapless playback: " + (root.gapless ? "On" : "Off") + " · Output: PulseAudio 48 kHz f32 stereo";
-                    color: #a1a1aa;
-                    font-size: 18px;
+                VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Volume: " + Math.round(root.volume * 100) + "%";
+                        color: #f5f5f7;
+                        font-size: 22px;
+                    }
+                    Slider {
+                        minimum: 0;
+                        maximum: 1;
+                        value <=> root.volume;
+                        changed(val) => { root.volume-changed(val); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 20px;
+                    Text {
+                        text: "Gapless playback:";
+                        color: #f5f5f7;
+                        font-size: 22px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 140px;
+                        height: 46px;
+                        border-radius: 12px;
+                        background: root.gapless ? root.accent-color : #ffffff1f;
+                        Text {
+                            text: root.gapless ? "On" : "Off";
+                            color: #ffffff;
+                            font-size: 20px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.toggle-gapless(); } }
+                    }
+                    Text {
+                        text: "Output: PulseAudio 48 kHz f32 stereo";
+                        color: #a1a1aa;
+                        font-size: 18px;
+                        vertical-alignment: center;
+                    }
                 }
                 Rectangle { vertical-stretch: 1; }
             }

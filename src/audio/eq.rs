@@ -1,7 +1,4 @@
-//! Audio engine configuration and 10-band biquad parametric EQ core.
-//!
-//! Designed for LG webOS PulseAudio output (48 kHz, f32 stereo).
-//! Phase 3 wires `symphonia` decoding, `rubato` resampling, and SDL2/PulseAudio output.
+//! 10-band stereo biquad parametric EQ + AutoEQ-style presets.
 
 use std::f32::consts::PI;
 
@@ -64,6 +61,24 @@ impl Biquad {
         self.y1 = y;
         y
     }
+
+    /// Reset delay-line state (used on seek or track switch when not crossfading).
+    pub fn reset(&mut self) {
+        self.x1 = 0.0;
+        self.x2 = 0.0;
+        self.y1 = 0.0;
+        self.y2 = 0.0;
+    }
+
+    /// Update coefficients while preserving filter state for click-free changes.
+    pub fn set_peaking(&mut self, sample_rate: f32, freq_hz: f32, q: f32, gain_db: f32) {
+        let next = Self::peaking(sample_rate, freq_hz, q, gain_db);
+        self.b0 = next.b0;
+        self.b1 = next.b1;
+        self.b2 = next.b2;
+        self.a1 = next.a1;
+        self.a2 = next.a2;
+    }
 }
 
 /// 10-band parametric EQ settings for playback.
@@ -85,12 +100,13 @@ impl Default for EqConfig {
 }
 
 impl EqConfig {
-    /// Named presets inspired by common AutoEQ / audiophile curves.
+    /// Named presets inspired by common AutoEQ / TV room curves.
     pub fn preset(name: &str) -> Self {
         let gains_db = match name {
             "Warm" => [2.5, 2.0, 1.0, 0.5, 0.0, -0.5, -1.0, -0.5, 0.0, 0.5],
             "Harman TV" => [3.5, 2.5, 1.0, 0.0, -0.5, 0.0, 1.5, 2.0, 1.5, 1.0],
             "Vocal" => [-1.5, -1.0, 0.0, 1.0, 2.5, 3.0, 2.0, 1.0, 0.0, -0.5],
+            "Late Night" => [2.0, 1.5, 0.5, -0.5, -0.5, 0.0, -1.0, -1.5, -2.0, -2.5],
             _ => [0.0; 10],
         };
         Self {
@@ -98,6 +114,71 @@ impl EqConfig {
             preset_name: name.into(),
             gains_db,
         }
+    }
+
+    /// Cycle through built-in presets in order.
+    pub fn next_preset_name(current: &str) -> &'static str {
+        match current {
+            "Flat" => "Warm",
+            "Warm" => "Harman TV",
+            "Harman TV" => "Vocal",
+            "Vocal" => "Late Night",
+            _ => "Flat",
+        }
+    }
+}
+
+/// Stereo 10-band cascaded biquad EQ processor (20 filters total, low CPU on ARMv7).
+pub struct StereoEq {
+    sample_rate: f32,
+    config: EqConfig,
+    left: [Biquad; 10],
+    right: [Biquad; 10],
+}
+
+impl StereoEq {
+    pub fn new(sample_rate: f32, config: EqConfig) -> Self {
+        let left = std::array::from_fn(|i| {
+            Biquad::peaking(sample_rate, EQ_BANDS_HZ[i], 1.41, config.gains_db[i])
+        });
+        let right = left;
+        Self {
+            sample_rate,
+            config,
+            left,
+            right,
+        }
+    }
+
+    pub fn apply_config(&mut self, config: EqConfig) {
+        for i in 0..10 {
+            self.left[i].set_peaking(self.sample_rate, EQ_BANDS_HZ[i], 1.41, config.gains_db[i]);
+            self.right[i].set_peaking(self.sample_rate, EQ_BANDS_HZ[i], 1.41, config.gains_db[i]);
+        }
+        self.config = config;
+    }
+
+    pub fn reset(&mut self) {
+        for f in &mut self.left {
+            f.reset();
+        }
+        for f in &mut self.right {
+            f.reset();
+        }
+    }
+
+    /// Process a single interleaved stereo frame `(left, right)`.
+    #[inline]
+    pub fn process_frame(&mut self, mut l: f32, mut r: f32) -> (f32, f32) {
+        if !self.config.enabled {
+            return (l, r);
+        }
+        for i in 0..10 {
+            l = self.left[i].process(l);
+            r = self.right[i].process(r);
+        }
+        // Soft clip guard to prevent digital overs after positive EQ boosts.
+        (l.clamp(-1.0, 1.0), r.clamp(-1.0, 1.0))
     }
 }
 
@@ -119,5 +200,11 @@ mod tests {
         let p = EqConfig::preset("Harman TV");
         assert!(p.enabled);
         assert!(p.gains_db[0] > 0.0);
+    }
+
+    #[test]
+    fn stereo_eq_bypass_is_exact() {
+        let mut eq = StereoEq::new(48_000.0, EqConfig::default());
+        assert_eq!(eq.process_frame(0.42, -0.37), (0.42, -0.37));
     }
 }
