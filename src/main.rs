@@ -21,6 +21,28 @@ use crate::theme::ArtworkPalette;
 
 slint::include_modules!();
 
+fn rgba_to_slint(rgba: u32) -> slint::Color {
+    slint::Color::from_argb_encoded(((rgba & 0xFF) << 24) | (rgba >> 8))
+}
+
+fn palette_for_index(idx: usize) -> ArtworkPalette {
+    let seeds: [(u8, u8, u8); 4] = [
+        (250, 45, 72),  // Rose / Midnight Echoes
+        (59, 130, 246), // Cobalt / Velvet Horizon
+        (20, 184, 166), // Teal / Quiet Signals
+        (139, 92, 246), // Violet / Night Drive
+    ];
+    let (r, g, b) = seeds[idx % seeds.len()];
+    ArtworkPalette::from_seed_rgb(r, g, b)
+}
+
+fn apply_palette(ui: &App, p: ArtworkPalette) {
+    ui.set_bg_color(rgba_to_slint(p.background));
+    ui.set_glow_color(rgba_to_slint(p.ambient_glow));
+    ui.set_surface_color(rgba_to_slint(p.surface));
+    ui.set_accent_color(rgba_to_slint(p.accent));
+}
+
 fn track_labels(tracks: &[Track]) -> ModelRc<SharedString> {
     let items: Vec<SharedString> = tracks
         .iter()
@@ -37,6 +59,19 @@ fn track_labels(tracks: &[Track]) -> ModelRc<SharedString> {
         })
         .collect();
     ModelRc::new(VecModel::from(items))
+}
+
+fn update_lyrics_view(ui: &App, lines: &[LyricLine], idx: usize) {
+    let get = |i: Option<usize>| -> SharedString {
+        i.and_then(|k| lines.get(k))
+            .map(|l| l.text.clone().into())
+            .unwrap_or_default()
+    };
+    ui.set_active_lyric_index(idx as i32);
+    ui.set_prev_lyric_text(get(idx.checked_sub(1)));
+    ui.set_active_lyric_text(get(Some(idx)));
+    ui.set_next_lyric_text(get(idx.checked_add(1)));
+    ui.set_next2_lyric_text(get(idx.checked_add(2)));
 }
 
 fn default_lyrics() -> Vec<LyricLine> {
@@ -75,14 +110,11 @@ fn main() -> Result<(), PlatformError> {
     let engine = Rc::new(AudioEngine::new());
     let cfg_path = settings_path();
     let settings = Rc::new(RefCell::new(load_settings(&cfg_path)));
+    let current_index = Rc::new(RefCell::new(0usize));
     let lyrics_state = Rc::new(RefCell::new(default_lyrics()));
     let (lyrics_tx, lyrics_rx) = mpsc::channel::<Vec<LyricLine>>();
 
-    // Apply persisted settings & palette at startup.
-    let palette = ArtworkPalette::laya_dark();
-    app.set_accent_color(slint::Color::from_argb_encoded(
-        ((palette.accent & 0xFF) << 24) | (palette.accent >> 8),
-    ));
+    apply_palette(&app, palette_for_index(0));
 
     {
         let s = settings.borrow();
@@ -95,6 +127,7 @@ fn main() -> Result<(), PlatformError> {
         app.set_crossfade_sec(s.crossfade_secs);
         app.set_gapless(s.gapless);
         app.set_volume(s.volume);
+        app.set_mirror_count(s.mirrors.hosts.len() as i32);
         app.set_queue_items(track_labels(&s.queue));
         app.set_search_results(track_labels(&s.queue));
         if let Some(first) = s.queue.first() {
@@ -102,6 +135,72 @@ fn main() -> Result<(), PlatformError> {
             app.set_now_artist(first.artist.clone().into());
             app.set_quality_badge(first.quality_badge.clone().into());
         }
+    }
+
+    let select_track_fn = {
+        let app_weak = app.as_weak();
+        let settings_sel = Rc::clone(&settings);
+        let engine_sel = Rc::clone(&engine);
+        let current_sel = Rc::clone(&current_index);
+        let tx_sel = lyrics_tx.clone();
+        Rc::new(move |idx: usize| {
+            let queue_len = settings_sel.borrow().queue.len();
+            if queue_len == 0 {
+                return;
+            }
+            let clamped = idx % queue_len;
+            *current_sel.borrow_mut() = clamped;
+            let track = settings_sel.borrow().queue[clamped].clone();
+            if let Some(ui) = app_weak.upgrade() {
+                ui.set_now_title(track.title.clone().into());
+                ui.set_now_artist(track.artist.clone().into());
+                ui.set_quality_badge(track.quality_badge.clone().into());
+                ui.set_active_screen(3);
+                apply_palette(&ui, palette_for_index(clamped));
+            }
+            if let Some(ref path) = track.local_path {
+                let _ = engine_sel.load_file(path);
+            }
+            let artist = track.artist.clone();
+            let title = track.title.clone();
+            let dur_secs = (track.duration_ms > 0).then_some(track.duration_ms / 1000);
+            let tx_bg = tx_sel.clone();
+            thread::spawn(move || {
+                let fetched = fetch_lyrics(&artist, &title, dur_secs);
+                if !fetched.is_empty() {
+                    let _ = tx_bg.send(fetched);
+                }
+            });
+        })
+    };
+
+    {
+        let f = Rc::clone(&select_track_fn);
+        app.on_select_track(move |idx| {
+            if idx >= 0 {
+                f(idx as usize);
+            }
+        });
+    }
+    {
+        let f = Rc::clone(&select_track_fn);
+        let settings_p = Rc::clone(&settings);
+        let cur_p = Rc::clone(&current_index);
+        app.on_prev_track(move || {
+            let len = settings_p.borrow().queue.len();
+            if len > 0 {
+                let prev = (*cur_p.borrow() + len - 1) % len;
+                f(prev);
+            }
+        });
+    }
+    {
+        let f = Rc::clone(&select_track_fn);
+        let cur_n = Rc::clone(&current_index);
+        app.on_next_track(move || {
+            let next = *cur_n.borrow() + 1;
+            f(next);
+        });
     }
 
     let app_weak = app.as_weak();
@@ -181,52 +280,48 @@ fn main() -> Result<(), PlatformError> {
     });
 
     let app_weak = app.as_weak();
-    let settings_select = Rc::clone(&settings);
-    let engine_select = Rc::clone(&engine);
-    let tx_select = lyrics_tx.clone();
-    app.on_select_track(move |index| {
-        let Some(track) = settings_select.borrow().queue.get(index as usize).cloned() else {
+    let settings_move = Rc::clone(&settings);
+    let cfg_move = cfg_path.clone();
+    app.on_move_queue_item(move |from, to| {
+        if from < 0 || to < 0 {
             return;
-        };
+        }
+        let mut s = settings_move.borrow_mut();
+        let len = s.queue.len();
+        let (f, t) = (from as usize, to as usize);
+        if f >= len || t >= len || f == t {
+            return;
+        }
+        s.queue.swap(f, t);
+        let labels = track_labels(&s.queue);
+        let _ = save_settings(&cfg_move, &s);
         if let Some(ui) = app_weak.upgrade() {
-            ui.set_now_title(track.title.clone().into());
-            ui.set_now_artist(track.artist.clone().into());
-            ui.set_quality_badge(track.quality_badge.clone().into());
-            ui.set_active_screen(3);
+            ui.set_queue_items(labels);
         }
-        if let Some(ref path) = track.local_path {
-            let _ = engine_select.load_file(path);
-        }
-        // Fetch synced lyrics from LRCLIB on a worker thread without blocking UI.
-        let artist = track.artist.clone();
-        let title = track.title.clone();
-        let dur_secs = (track.duration_ms > 0).then_some(track.duration_ms / 1000);
-        let tx_bg = tx_select.clone();
-        thread::spawn(move || {
-            let fetched = fetch_lyrics(&artist, &title, dur_secs);
-            if !fetched.is_empty() {
-                let _ = tx_bg.send(fetched);
-            }
-        });
     });
 
-    // Advance playback clock & synced lyric highlight from live engine (or demo clock).
+    // Advance playback clock, ambient breathing phase, and multi-line lyrics.
     let app_weak = app.as_weak();
     let engine_tick = Rc::clone(&engine);
     let lyrics_tick = Rc::clone(&lyrics_state);
     let timer = Timer::default();
     let mut demo_pos_ms: u64 = 0;
+    let mut tick_count: u64 = 0;
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(250),
         move || {
+            tick_count += 1;
             while let Ok(fetched) = lyrics_rx.try_recv() {
                 *lyrics_tick.borrow_mut() = fetched;
                 if let Some(ui) = app_weak.upgrade() {
-                    ui.set_active_lyric_index(0);
+                    let lines = lyrics_tick.borrow();
+                    update_lyrics_view(&ui, &lines, 0);
                 }
             }
             if let Some(ui) = app_weak.upgrade() {
+                // Gentle sine sway for OLED burn-in safety on ambient glow.
+                ui.set_ambient_phase((tick_count as f32 * 0.08).sin());
                 let snap = engine_tick.snapshot();
                 if engine_tick.has_live_decoder() {
                     ui.set_quality_badge(snap.quality_badge.into());
@@ -245,8 +340,7 @@ fn main() -> Result<(), PlatformError> {
                 let lines = lyrics_tick.borrow();
                 if !lines.is_empty() {
                     let idx = LyricLine::active_index(&lines, pos_ms);
-                    ui.set_active_lyric_index(idx as i32);
-                    ui.set_active_lyric_text(lines[idx].text.clone().into());
+                    update_lyrics_view(&ui, &lines, idx);
                 }
             }
         },

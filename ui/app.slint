@@ -8,9 +8,9 @@ component NavItem inherits Rectangle {
 
     height: 58px;
     border-radius: 14px;
-    background: active ? #ffffff1f : (touch.has-hover ? #ffffff10 : transparent);
-    border-width: active ? 1.5px : 0px;
-    border-color: accent;
+    background: active ? #ffffff22 : (touch.has-hover ? #ffffff12 : transparent);
+    border-width: active ? 2px : (touch.has-hover ? 1px : 0px);
+    border-color: active ? accent : #ffffff33;
 
     HorizontalLayout {
         padding-left: 18px;
@@ -37,11 +37,11 @@ component ShelfCard inherits Rectangle {
     callback clicked();
 
     width: 220px;
-    height: 270px;
+    height: 274px;
     border-radius: 18px;
-    background: touch.has-hover ? #252534e6 : #181822cc;
-    border-width: touch.has-hover ? 2px : 1px;
-    border-color: touch.has-hover ? #fa2d48 : #ffffff18;
+    background: touch.has-hover ? #252534eb : #181822cc;
+    border-width: touch.has-hover ? 2.5px : 1px;
+    border-color: touch.has-hover ? #ffffffcc : #ffffff18;
 
     VerticalLayout {
         padding: 14px;
@@ -49,17 +49,19 @@ component ShelfCard inherits Rectangle {
 
         Rectangle {
             height: 176px;
-            border-radius: 12px;
-            background: @linear-gradient(135deg, root.tint, #101018);
+            border-radius: 14px;
+            background: @linear-gradient(135deg, root.tint, #0e0e16);
+            border-width: 1px;
+            border-color: #ffffff22;
 
             Text {
-                text: "FLAC";
-                color: #ffffff88;
-                font-size: 16px;
-                font-weight: 700;
+                text: "HI-RES";
+                color: #ffffffcc;
+                font-size: 13px;
+                font-weight: 800;
                 horizontal-alignment: right;
                 vertical-alignment: bottom;
-                x: 10px;
+                x: -10px;
                 y: -10px;
             }
         }
@@ -70,7 +72,7 @@ component ShelfCard inherits Rectangle {
                 text: root.title;
                 color: #f5f5f7;
                 font-size: 19px;
-                font-weight: 600;
+                font-weight: 700;
                 overflow: elide;
             }
             Text {
@@ -89,21 +91,35 @@ component ShelfCard inherits Rectangle {
 
 export component App inherits Window {
     title: "Laya";
-    background: #0b0b10;
+    background: root.bg-color;
 
     in-out property <int> active-screen: 0;
     in-out property <bool> is-playing: true;
     in-out property <float> progress: 0.25;
+    in-out property <float> ambient-phase: 0.0;
+
+    // Dynamic artwork-driven theme colors (Laya ArtworkPalette).
+    in-out property <color> bg-color: #0b0b10;
+    in-out property <color> glow-color: #4a1d4588;
+    in-out property <color> surface-color: #181822cc;
     in-out property <color> accent-color: #fa2d48;
+
+    // Active track metadata & multi-line synced lyrics.
+    in-out property <string> now-title: "Midnight Echoes";
+    in-out property <string> now-artist: "Studio Reference";
+    in-out property <string> quality-badge: "24-bit / 192 kHz FLAC";
+    in-out property <string> prev-lyric-text: "";
     in-out property <string> active-lyric-text: "Lossless sound across the quiet room";
+    in-out property <string> next-lyric-text: "Every note rendered clear and wide";
+    in-out property <string> next2-lyric-text: "Glass and light glowing on your screen";
     in-out property <int> active-lyric-index: 0;
+
+    // Settings & lists.
     in-out property <string> eq-preset: "Flat";
     in-out property <float> crossfade-sec: 3.0;
     in-out property <bool> gapless: true;
     in-out property <float> volume: 1.0;
-    in-out property <string> quality-badge: "24-bit / 192 kHz FLAC";
-    in-out property <string> now-title: "Midnight Echoes";
-    in-out property <string> now-artist: "Studio Reference";
+    in-out property <int> mirror-count: 0;
     in-out property <[string]> queue-items: [];
     in-out property <[string]> search-results: [];
 
@@ -115,358 +131,488 @@ export component App inherits Window {
     callback volume-changed(float);
     callback search-changed(string);
     callback select-track(int);
+    callback move-queue-item(int, int);
+    callback prev-track();
+    callback next-track();
 
-    // Ambient backdrop gradient inspired by Laya's ArtworkMeshBackdrop.
-    Rectangle {
-        width: 100%;
-        height: 100%;
-        background: @linear-gradient(135deg, #2d1230 0%, #0b0b10 48%, #0f172a 100%);
-    }
-
-    HorizontalLayout {
-        padding: 24px;
-        spacing: 24px;
-
-        // Left frosted-glass navigation rail.
-        Rectangle {
-            width: 270px;
-            border-radius: 24px;
-            background: #14141ecc;
-            border-width: 1px;
-            border-color: #ffffff1f;
-
-            VerticalLayout {
-                padding: 20px;
-                spacing: 10px;
-
-                Text {
-                    text: "Laya";
-                    color: #ffffff;
-                    font-size: 36px;
-                    font-weight: 800;
+    // Remote-first keyboard handler (D-pad, OK/Space, Back/Escape).
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (root.active-screen == 3) {
+                    root.toggle-play();
+                    return accept;
                 }
-                Text {
-                    text: "Hi-Res Lossless · webOS";
-                    color: #a1a1aa;
-                    font-size: 15px;
+            } else if (event.text == Key.Escape) {
+                if (root.active-screen != 0) {
+                    root.select-screen(0);
+                    return accept;
                 }
-
-                Rectangle { height: 18px; }
-
-                NavItem { label: "Home"; active: root.active-screen == 0; accent: root.accent-color; clicked => { root.select-screen(0); } }
-                NavItem { label: "Search"; active: root.active-screen == 1; accent: root.accent-color; clicked => { root.select-screen(1); } }
-                NavItem { label: "Album Detail"; active: root.active-screen == 2; accent: root.accent-color; clicked => { root.select-screen(2); } }
-                NavItem { label: "Now Playing"; active: root.active-screen == 3; accent: root.accent-color; clicked => { root.select-screen(3); } }
-                NavItem { label: "Queue"; active: root.active-screen == 4; accent: root.accent-color; clicked => { root.select-screen(4); } }
-                NavItem { label: "Settings"; active: root.active-screen == 5; accent: root.accent-color; clicked => { root.select-screen(5); } }
-
-                Rectangle { vertical-stretch: 1; }
-
-                // Compact glass mini-player pill.
-                Rectangle {
-                    height: 82px;
-                    border-radius: 16px;
-                    background: #ffffff12;
-                    border-width: 1px;
-                    border-color: #ffffff20;
-
-                    VerticalLayout {
-                        padding: 12px;
-                        spacing: 6px;
-                        Text { text: root.now-title; color: #f5f5f7; font-size: 17px; font-weight: 600; overflow: elide; }
-                        Text { text: root.quality-badge; color: root.accent-color; font-size: 13px; font-weight: 700; }
-                    }
-                }
+            } else if (event.text == Key.LeftArrow && root.active-screen == 3) {
+                root.prev-track();
+                return accept;
+            } else if (event.text == Key.RightArrow && root.active-screen == 3) {
+                root.next-track();
+                return accept;
             }
+            reject
         }
 
-        // Main content pane.
+        // Dynamic Laya ambient mesh backdrop with subtle OLED-safe breathing glow.
         Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 24px;
-            background: #12121ab8;
-            border-width: 1px;
-            border-color: #ffffff18;
+            width: 100%;
+            height: 100%;
+            background: @linear-gradient(135deg, root.glow-color 0%, root.bg-color 52%, #0d1322 100%);
+        }
 
-            // Screen 0: Home shelves
-            if root.active-screen == 0 : VerticalLayout {
-                padding: 32px;
-                spacing: 24px;
+        Rectangle {
+            x: 80px + root.ambient-phase * 40px;
+            y: 40px;
+            width: 520px;
+            height: 520px;
+            border-radius: 260px;
+            background: @radial-gradient(circle, root.glow-color 0%, transparent 72%);
+        }
 
-                Text { text: "Home"; color: #ffffff; font-size: 34px; font-weight: 700; }
+        HorizontalLayout {
+            padding: 24px;
+            spacing: 24px;
 
-                Text { text: "Quick Picks"; color: #d4d4d8; font-size: 22px; font-weight: 600; }
-                HorizontalLayout {
-                    spacing: 18px;
-                    ShelfCard { title: "Midnight Echoes"; subtitle: "Hi-Res FLAC · 24/192"; tint: #9d174d; clicked => { root.select-screen(3); } }
-                    ShelfCard { title: "Velvet Horizon"; subtitle: "Lossless · 24/96"; tint: #1d4ed8; clicked => { root.select-screen(2); } }
-                    ShelfCard { title: "Quiet Signals"; subtitle: "FLAC · 16/44.1"; tint: #0f766e; clicked => { root.select-screen(2); } }
-                    ShelfCard { title: "Night Drive"; subtitle: "Hi-Res FLAC · 24/192"; tint: #6d28d9; clicked => { root.select-screen(3); } }
-                }
-
-                Text { text: "Recently Played"; color: #d4d4d8; font-size: 22px; font-weight: 600; }
-                Text {
-                    text: "Sources: Tidal / Qobuz provider layer (Phase 4) · Local FLAC fallback ready.";
-                    color: #a1a1aa;
-                    font-size: 18px;
-                }
-                Rectangle { vertical-stretch: 1; }
-            }
-
-            // Screen 1: Search
-            if root.active-screen == 1 : VerticalLayout {
-                padding: 32px;
-                spacing: 20px;
-
-                Text { text: "Search"; color: #ffffff; font-size: 34px; font-weight: 700; }
-                LineEdit {
-                    font-size: 22px;
-                    placeholder-text: "Search songs, albums, artists...";
-                    edited(text) => { root.search-changed(text); }
-                }
-                Text {
-                    text: "Focus the box above to open the LG webOS on-screen keyboard.";
-                    color: #a1a1aa;
-                    font-size: 16px;
-                }
-                for item[idx] in root.search-results : Rectangle {
-                    height: 54px;
-                    border-radius: 12px;
-                    background: s-touch.has-hover ? #ffffff1f : #ffffff0d;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        Text {
-                            text: item;
-                            color: #f5f5f7;
-                            font-size: 20px;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                    }
-                    s-touch := TouchArea { clicked => { root.select-track(idx); } }
-                }
-                Rectangle { vertical-stretch: 1; }
-            }
-
-            // Screen 2: Album / Artist Detail
-            if root.active-screen == 2 : VerticalLayout {
-                padding: 32px;
-                spacing: 20px;
-
-                HorizontalLayout {
-                    spacing: 28px;
-                    Rectangle {
-                        width: 240px;
-                        height: 240px;
-                        border-radius: 20px;
-                        background: @linear-gradient(135deg, #1d4ed8, #0b0b10);
-                    }
-                    VerticalLayout {
-                        spacing: 10px;
-                        alignment: center;
-                        Text { text: "Velvet Horizon"; color: #ffffff; font-size: 38px; font-weight: 800; }
-                        Text { text: "Studio Master · 24-bit / 96 kHz FLAC"; color: root.accent-color; font-size: 20px; font-weight: 600; }
-                        Text { text: "10 tracks · 42 min"; color: #a1a1aa; font-size: 18px; }
-                    }
-                }
-                Rectangle { vertical-stretch: 1; }
-            }
-
-            // Screen 3: Now Playing (animated ambient art + word-synced lyrics)
-            if root.active-screen == 3 : HorizontalLayout {
-                padding: 36px;
-                spacing: 40px;
+            // Left frosted-glass navigation rail.
+            Rectangle {
+                width: 272px;
+                border-radius: 24px;
+                background: #14141ecc;
+                border-width: 1px;
+                border-color: #ffffff24;
 
                 VerticalLayout {
-                    width: 440px;
-                    spacing: 20px;
-                    alignment: center;
+                    padding: 20px;
+                    spacing: 10px;
 
-                    Rectangle {
-                        width: 420px;
-                        height: 420px;
-                        border-radius: 28px;
-                        background: @linear-gradient(145deg, #fa2d48, #4c1d95 60%, #0b0b10);
-                        border-width: 1px;
-                        border-color: #ffffff2a;
+                    Text {
+                        text: "Laya";
+                        color: #ffffff;
+                        font-size: 38px;
+                        font-weight: 800;
+                    }
+                    Text {
+                        text: "Hi-Res Lossless · webOS";
+                        color: #a1a1aa;
+                        font-size: 15px;
                     }
 
-                    Text { text: root.now-title; color: #ffffff; font-size: 30px; font-weight: 800; overflow: elide; }
-                    Text { text: root.now-artist + " · " + root.quality-badge; color: #a1a1aa; font-size: 18px; overflow: elide; }
+                    Rectangle { height: 16px; }
 
-                    // Progress bar.
+                    NavItem { label: "Home"; active: root.active-screen == 0; accent: root.accent-color; clicked => { root.select-screen(0); } }
+                    NavItem { label: "Search"; active: root.active-screen == 1; accent: root.accent-color; clicked => { root.select-screen(1); } }
+                    NavItem { label: "Album Detail"; active: root.active-screen == 2; accent: root.accent-color; clicked => { root.select-screen(2); } }
+                    NavItem { label: "Now Playing"; active: root.active-screen == 3; accent: root.accent-color; clicked => { root.select-screen(3); } }
+                    NavItem { label: "Queue"; active: root.active-screen == 4; accent: root.accent-color; clicked => { root.select-screen(4); } }
+                    NavItem { label: "Settings"; active: root.active-screen == 5; accent: root.accent-color; clicked => { root.select-screen(5); } }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    // Compact frosted mini-player pill.
                     Rectangle {
-                        height: 8px;
-                        border-radius: 4px;
-                        background: #ffffff24;
+                        height: 88px;
+                        border-radius: 16px;
+                        background: #ffffff14;
+                        border-width: 1px;
+                        border-color: #ffffff26;
 
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 4px;
+                            Text { text: root.now-title; color: #f5f5f7; font-size: 17px; font-weight: 700; overflow: elide; }
+                            Text { text: root.now-artist; color: #b4b4c0; font-size: 14px; overflow: elide; }
+                            Text { text: root.quality-badge; color: root.accent-color; font-size: 12px; font-weight: 800; }
+                        }
+
+                        TouchArea { clicked => { root.select-screen(3); } }
+                    }
+                }
+            }
+
+            // Main frosted-glass content pane.
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 24px;
+                background: #12121ab8;
+                border-width: 1px;
+                border-color: #ffffff1a;
+
+                // Screen 0: Home shelves
+                if root.active-screen == 0 : VerticalLayout {
+                    padding: 32px;
+                    spacing: 24px;
+
+                    Text { text: "Home"; color: #ffffff; font-size: 36px; font-weight: 800; }
+
+                    Text { text: "Quick Picks"; color: #e4e4e7; font-size: 22px; font-weight: 600; }
+                    HorizontalLayout {
+                        spacing: 18px;
+                        ShelfCard { title: "Midnight Echoes"; subtitle: "24-bit / 192 kHz FLAC"; tint: #9d174d; clicked => { root.select-track(0); } }
+                        ShelfCard { title: "Velvet Horizon"; subtitle: "24-bit / 96 kHz FLAC"; tint: #1d4ed8; clicked => { root.select-track(1); } }
+                        ShelfCard { title: "Quiet Signals"; subtitle: "16-bit / 44.1 kHz FLAC"; tint: #0f766e; clicked => { root.select-track(2); } }
+                        ShelfCard { title: "Night Drive"; subtitle: "24-bit / 192 kHz FLAC"; tint: #6d28d9; clicked => { root.select-track(3); } }
+                    }
+
+                    Text { text: "Recently Played"; color: #e4e4e7; font-size: 22px; font-weight: 600; }
+                    Text {
+                        text: "Use Magic Remote or D-pad · Press Back on sub-screens to return Home.";
+                        color: #a1a1aa;
+                        font-size: 17px;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+
+                // Screen 1: Search
+                if root.active-screen == 1 : VerticalLayout {
+                    padding: 32px;
+                    spacing: 18px;
+
+                    Text { text: "Search"; color: #ffffff; font-size: 36px; font-weight: 800; }
+                    LineEdit {
+                        font-size: 22px;
+                        placeholder-text: "Search songs, albums, artists...";
+                        edited(text) => { root.search-changed(text); }
+                    }
+                    Text {
+                        text: "Focus the box above to open the LG webOS on-screen keyboard.";
+                        color: #a1a1aa;
+                        font-size: 16px;
+                    }
+                    for item[idx] in root.search-results : Rectangle {
+                        height: 56px;
+                        border-radius: 12px;
+                        background: s-touch.has-hover ? #ffffff24 : #ffffff0e;
+                        border-width: s-touch.has-hover ? 1.5px : 0px;
+                        border-color: root.accent-color;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            Text {
+                                text: item;
+                                color: #f5f5f7;
+                                font-size: 20px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        s-touch := TouchArea { clicked => { root.select-track(idx); } }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+
+                // Screen 2: Album / Artist Detail
+                if root.active-screen == 2 : VerticalLayout {
+                    padding: 32px;
+                    spacing: 24px;
+
+                    HorizontalLayout {
+                        spacing: 28px;
                         Rectangle {
-                            x: 0;
-                            width: parent.width * root.progress;
-                            height: 100%;
-                            border-radius: 4px;
-                            background: root.accent-color;
+                            width: 220px;
+                            height: 220px;
+                            border-radius: 22px;
+                            background: @linear-gradient(135deg, root.accent-color, #0b0b10);
+                            border-width: 1px;
+                            border-color: #ffffff2a;
+                        }
+                        VerticalLayout {
+                            spacing: 10px;
+                            alignment: center;
+                            Text { text: "Laya Studio Collection"; color: #ffffff; font-size: 36px; font-weight: 800; }
+                            Text { text: root.quality-badge; color: root.accent-color; font-size: 20px; font-weight: 700; }
+                            Text { text: "Curated lossless showcase · Gapless ready"; color: #a1a1aa; font-size: 17px; }
+                            Rectangle { height: 6px; }
+                            Rectangle {
+                                width: 170px;
+                                height: 48px;
+                                border-radius: 24px;
+                                background: root.accent-color;
+                                Text {
+                                    text: "Play All";
+                                    color: #ffffff;
+                                    font-size: 19px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.select-track(0); } }
+                            }
                         }
                     }
 
-                    HorizontalLayout {
-                        spacing: 16px;
-                        alignment: center;
-                        Rectangle {
-                            width: 180px;
-                            height: 54px;
-                            border-radius: 27px;
-                            background: root.accent-color;
+                    for item[idx] in root.queue-items : Rectangle {
+                        height: 54px;
+                        border-radius: 12px;
+                        background: a-touch.has-hover ? #ffffff22 : #ffffff0c;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
                             Text {
-                                text: root.is-playing ? "Pause" : "Play";
+                                text: item;
+                                color: #f5f5f7;
+                                font-size: 20px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        a-touch := TouchArea { clicked => { root.select-track(idx); } }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+
+                // Screen 3: Now Playing (ambient cover + Apple Music/Laya multi-line lyrics)
+                if root.active-screen == 3 : HorizontalLayout {
+                    padding: 36px;
+                    spacing: 42px;
+
+                    VerticalLayout {
+                        width: 440px;
+                        spacing: 18px;
+                        alignment: center;
+
+                        Rectangle {
+                            width: 410px;
+                            height: 410px;
+                            border-radius: 28px;
+                            background: @linear-gradient(145deg, root.accent-color, root.glow-color 58%, #0b0b10);
+                            border-width: 1.5px;
+                            border-color: #ffffff30;
+                        }
+
+                        Text { text: root.now-title; color: #ffffff; font-size: 32px; font-weight: 800; overflow: elide; }
+                        Text { text: root.now-artist + " · " + root.quality-badge; color: #b4b4c0; font-size: 18px; overflow: elide; }
+
+                        // Progress bar.
+                        Rectangle {
+                            height: 8px;
+                            border-radius: 4px;
+                            background: #ffffff26;
+
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * root.progress;
+                                height: 100%;
+                                border-radius: 4px;
+                                background: root.accent-color;
+                            }
+                        }
+
+                        // Transport controls.
+                        HorizontalLayout {
+                            spacing: 16px;
+                            alignment: center;
+                            Rectangle {
+                                width: 84px;
+                                height: 54px;
+                                border-radius: 27px;
+                                background: #ffffff1a;
+                                Text { text: "Prev"; color: #ffffff; font-size: 18px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.prev-track(); } }
+                            }
+                            Rectangle {
+                                width: 164px;
+                                height: 54px;
+                                border-radius: 27px;
+                                background: root.accent-color;
+                                Text {
+                                    text: root.is-playing ? "Pause" : "Play";
+                                    color: #ffffff;
+                                    font-size: 20px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.toggle-play(); } }
+                            }
+                            Rectangle {
+                                width: 84px;
+                                height: 54px;
+                                border-radius: 27px;
+                                background: #ffffff1a;
+                                Text { text: "Next"; color: #ffffff; font-size: 18px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.next-track(); } }
+                            }
+                        }
+                    }
+
+                    // Multi-line Apple Music / Laya synced lyrics pane.
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 20px;
+                        alignment: center;
+
+                        Text { text: "LYRICS"; color: #a1a1aa; font-size: 15px; font-weight: 700; letter-spacing: 2px; }
+                        Text {
+                            text: root.prev-lyric-text;
+                            color: #ffffff50;
+                            font-size: 26px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.active-lyric-text;
+                            color: #ffffff;
+                            font-size: 40px;
+                            font-weight: 800;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.next-lyric-text;
+                            color: #ffffff80;
+                            font-size: 28px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.next2-lyric-text;
+                            color: #ffffff44;
+                            font-size: 24px;
+                            font-weight: 500;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Screen 4: Queue with reorder controls
+                if root.active-screen == 4 : VerticalLayout {
+                    padding: 32px;
+                    spacing: 16px;
+
+                    Text { text: "Up Next"; color: #ffffff; font-size: 36px; font-weight: 800; }
+                    for item[idx] in root.queue-items : Rectangle {
+                        height: 62px;
+                        border-radius: 14px;
+                        background: q-touch.has-hover ? #ffffff22 : #ffffff0e;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: item;
+                                color: #f5f5f7;
+                                font-size: 20px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Rectangle {
+                                width: 46px;
+                                height: 42px;
+                                border-radius: 10px;
+                                background: #ffffff1a;
+                                Text { text: "Up"; color: #ffffff; font-size: 14px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.move-queue-item(idx, idx - 1); } }
+                            }
+                            Rectangle {
+                                width: 58px;
+                                height: 42px;
+                                border-radius: 10px;
+                                background: #ffffff1a;
+                                Text { text: "Down"; color: #ffffff; font-size: 14px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.move-queue-item(idx, idx + 1); } }
+                            }
+                        }
+                        q-touch := TouchArea { clicked => { root.select-track(idx); } }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+
+                // Screen 5: Settings
+                if root.active-screen == 5 : VerticalLayout {
+                    padding: 32px;
+                    spacing: 24px;
+
+                    Text { text: "Settings"; color: #ffffff; font-size: 36px; font-weight: 800; }
+
+                    HorizontalLayout {
+                        spacing: 20px;
+                        Text { text: "10-Band EQ Preset:"; color: #f5f5f7; font-size: 22px; vertical-alignment: center; }
+                        Rectangle {
+                            width: 220px;
+                            height: 50px;
+                            border-radius: 12px;
+                            background: #ffffff22;
+                            border-width: 1px;
+                            border-color: root.accent-color;
+                            Text {
+                                text: root.eq-preset;
                                 color: #ffffff;
                                 font-size: 20px;
                                 font-weight: 700;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
-                            TouchArea { clicked => { root.toggle-play(); } }
+                            TouchArea { clicked => { root.cycle-eq(); } }
                         }
                     }
-                }
 
-                // Word-synced lyrics pane.
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 22px;
-                    alignment: center;
-
-                    Text { text: "Lyrics"; color: #a1a1aa; font-size: 20px; font-weight: 600; }
-                    Text {
-                        text: root.active-lyric-text;
-                        color: #ffffff;
-                        font-size: 38px;
-                        font-weight: 800;
-                        wrap: word-wrap;
-                    }
-                    Text {
-                        text: "Line " + (root.active-lyric-index + 1) + " · Word/syllable sweep engine ready";
-                        color: #71717a;
-                        font-size: 16px;
-                    }
-                }
-            }
-
-            // Screen 4: Queue
-            if root.active-screen == 4 : VerticalLayout {
-                padding: 32px;
-                spacing: 18px;
-
-                Text { text: "Up Next"; color: #ffffff; font-size: 34px; font-weight: 700; }
-                for item[idx] in root.queue-items : Rectangle {
-                    height: 58px;
-                    border-radius: 12px;
-                    background: q-touch.has-hover ? #ffffff1f : #ffffff0d;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
+                    VerticalLayout {
+                        spacing: 8px;
                         Text {
-                            text: item;
+                            text: "Crossfade: " + Math.round(root.crossfade-sec) + "s (0–12s)";
                             color: #f5f5f7;
-                            font-size: 21px;
-                            vertical-alignment: center;
-                            overflow: elide;
+                            font-size: 22px;
+                        }
+                        Slider {
+                            minimum: 0;
+                            maximum: 12;
+                            value <=> root.crossfade-sec;
+                            changed(val) => { root.crossfade-changed(val); }
                         }
                     }
-                    q-touch := TouchArea { clicked => { root.select-track(idx); } }
-                }
-                Rectangle { vertical-stretch: 1; }
-            }
 
-            // Screen 5: Settings
-            if root.active-screen == 5 : VerticalLayout {
-                padding: 32px;
-                spacing: 24px;
-
-                Text { text: "Settings"; color: #ffffff; font-size: 34px; font-weight: 700; }
-
-                HorizontalLayout {
-                    spacing: 20px;
-                    Text { text: "10-Band EQ Preset:"; color: #f5f5f7; font-size: 22px; vertical-alignment: center; }
-                    Rectangle {
-                        width: 220px;
-                        height: 50px;
-                        border-radius: 12px;
-                        background: #ffffff1f;
+                    VerticalLayout {
+                        spacing: 8px;
                         Text {
-                            text: root.eq-preset;
-                            color: #ffffff;
-                            font-size: 20px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                            text: "Volume: " + Math.round(root.volume * 100) + "%";
+                            color: #f5f5f7;
+                            font-size: 22px;
                         }
-                        TouchArea { clicked => { root.cycle-eq(); } }
+                        Slider {
+                            minimum: 0;
+                            maximum: 1;
+                            value <=> root.volume;
+                            changed(val) => { root.volume-changed(val); }
+                        }
                     }
-                }
 
-                VerticalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "Crossfade: " + Math.round(root.crossfade-sec) + "s (0–12s)";
-                        color: #f5f5f7;
-                        font-size: 22px;
-                    }
-                    Slider {
-                        minimum: 0;
-                        maximum: 12;
-                        value <=> root.crossfade-sec;
-                        changed(val) => { root.crossfade-changed(val); }
-                    }
-                }
-
-                VerticalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "Volume: " + Math.round(root.volume * 100) + "%";
-                        color: #f5f5f7;
-                        font-size: 22px;
-                    }
-                    Slider {
-                        minimum: 0;
-                        maximum: 1;
-                        value <=> root.volume;
-                        changed(val) => { root.volume-changed(val); }
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: 20px;
-                    Text {
-                        text: "Gapless playback:";
-                        color: #f5f5f7;
-                        font-size: 22px;
-                        vertical-alignment: center;
-                    }
-                    Rectangle {
-                        width: 140px;
-                        height: 46px;
-                        border-radius: 12px;
-                        background: root.gapless ? root.accent-color : #ffffff1f;
+                    HorizontalLayout {
+                        spacing: 20px;
                         Text {
-                            text: root.gapless ? "On" : "Off";
-                            color: #ffffff;
-                            font-size: 20px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
+                            text: "Gapless playback:";
+                            color: #f5f5f7;
+                            font-size: 22px;
                             vertical-alignment: center;
                         }
-                        TouchArea { clicked => { root.toggle-gapless(); } }
+                        Rectangle {
+                            width: 140px;
+                            height: 46px;
+                            border-radius: 12px;
+                            background: root.gapless ? root.accent-color : #ffffff1f;
+                            Text {
+                                text: root.gapless ? "On" : "Off";
+                                color: #ffffff;
+                                font-size: 20px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { root.toggle-gapless(); } }
+                        }
                     }
+
                     Text {
-                        text: "Output: PulseAudio 48 kHz f32 stereo";
+                        text: "Audio: PulseAudio 48 kHz f32 stereo · Mirrors configured: " + root.mirror-count;
                         color: #a1a1aa;
-                        font-size: 18px;
-                        vertical-alignment: center;
+                        font-size: 17px;
                     }
+                    Rectangle { vertical-stretch: 1; }
                 }
-                Rectangle { vertical-stretch: 1; }
             }
         }
     }
