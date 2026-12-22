@@ -36,13 +36,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" laya-webos-build bash -c '
             set -euo pipefail
-            crate_dir=$(
-              cargo metadata --format-version 1 --filter-platform armv7-unknown-linux-gnueabi |
-              python3 -c "import json, pathlib, sys
-pkgs = json.load(sys.stdin)[\"packages\"]
-p = next(x for x in pkgs if x[\"name\"] == \"slint-webos\")
-print(pathlib.Path(p[\"manifest_path\"]).parent)"
-            )
+            crate_dir=$(cargo metadata --format-version 1 --filter-platform armv7-unknown-linux-gnueabi | python3 -c "import json, pathlib, sys; pkgs = json.load(sys.stdin)[\"packages\"]; print(pathlib.Path(next(x for x in pkgs if x[\"name\"] == \"slint-webos\")[\"manifest_path\"]).parent)")
             python3 "$crate_dir/tools/package.py" \
               --binary target/armv7-unknown-linux-gnueabi/release/laya-webos \
               --appinfo webos/appinfo.json \
