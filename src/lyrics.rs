@@ -1,4 +1,5 @@
-//! Word- and syllable-synced lyrics timeline model, ported from Laya's `LyricLine.kt`.
+//! Word- and syllable-synced lyrics timeline model + enhanced LRC parser,
+//! modeled after Laya's `LyricLine.kt` and `EnhancedLrc.kt`.
 
 /// Timing span for a single syllable within a [`LyricWord`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +21,7 @@ pub struct LyricWord {
 
 impl LyricWord {
     /// Returns how many characters of `text` have been sung at `position_ms`.
+    #[allow(dead_code)]
     pub fn chars_sung_at(&self, position_ms: u64) -> f32 {
         let total = self.text.chars().count();
         if position_ms <= self.start_ms {
@@ -75,6 +77,123 @@ impl LyricLine {
     }
 }
 
+/// Parse an `mm:ss.xx` or `mm:ss.xxx` LRC timestamp into milliseconds.
+fn parse_timestamp_ms(tag: &str) -> Option<u64> {
+    let (min_str, rest) = tag.split_once(':')?;
+    let mins: u64 = min_str.trim().parse().ok()?;
+    let (sec_str, frac_str) = match rest.split_once('.') {
+        Some((s, f)) => (s, f),
+        None => (rest, "0"),
+    };
+    let secs: u64 = sec_str.trim().parse().ok()?;
+    let frac_digits = frac_str.trim();
+    let ms: u64 = match frac_digits.len() {
+        0 => 0,
+        1 => frac_digits.parse::<u64>().ok()? * 100,
+        2 => frac_digits.parse::<u64>().ok()? * 10,
+        _ => frac_digits[..3].parse::<u64>().ok()?,
+    };
+    Some(mins * 60_000 + secs * 1000 + ms)
+}
+
+/// Parse enhanced word timestamps (`<mm:ss.xx>word`) inside a lyric line body.
+fn parse_enhanced_words(body: &str, line_start_ms: u64) -> (String, Vec<LyricWord>) {
+    if !body.contains('<') {
+        return (body.trim().to_string(), Vec::new());
+    }
+
+    let mut plain = String::new();
+    let mut words: Vec<LyricWord> = Vec::new();
+    let mut rest = body;
+    let mut current_start = line_start_ms;
+
+    while let Some(open) = rest.find('<') {
+        let before = &rest[..open];
+        if !before.trim().is_empty() {
+            let chunk = before.trim();
+            if !plain.is_empty() {
+                plain.push(' ');
+            }
+            plain.push_str(chunk);
+            if let Some(prev) = words.last_mut() {
+                prev.end_ms = current_start;
+            }
+            words.push(LyricWord {
+                start_ms: current_start,
+                end_ms: current_start + 500,
+                text: chunk.to_string(),
+                syllables: Vec::new(),
+            });
+        }
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('>') else {
+            break;
+        };
+        let ts_str = &after_open[..close];
+        if let Some(ts) = parse_timestamp_ms(ts_str) {
+            current_start = ts;
+        }
+        rest = &after_open[close + 1..];
+    }
+
+    let tail = rest.trim();
+    if !tail.is_empty() {
+        if !plain.is_empty() {
+            plain.push(' ');
+        }
+        plain.push_str(tail);
+        if let Some(prev) = words.last_mut() {
+            prev.end_ms = current_start;
+        }
+        words.push(LyricWord {
+            start_ms: current_start,
+            end_ms: current_start + 500,
+            text: tail.to_string(),
+            syllables: Vec::new(),
+        });
+    }
+
+    (plain, words)
+}
+
+/// Parse standard or enhanced (word-synced) LRC text into sorted [`LyricLine`] entries.
+pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
+    let mut lines: Vec<LyricLine> = Vec::new();
+
+    for raw in lrc.lines() {
+        let trimmed = raw.trim();
+        if !trimmed.starts_with('[') {
+            continue;
+        }
+        let Some(close) = trimmed.find(']') else {
+            continue;
+        };
+        let tag = &trimmed[1..close];
+        let Some(start_ms) = parse_timestamp_ms(tag) else {
+            // Skip metadata tags like [ar:...], [ti:...], [al:...].
+            continue;
+        };
+        let body = &trimmed[close + 1..];
+        let (text, words) = parse_enhanced_words(body, start_ms);
+        if text.is_empty() {
+            continue;
+        }
+        lines.push(LyricLine {
+            start_ms,
+            end_ms: start_ms + 4000,
+            text,
+            words,
+        });
+    }
+
+    lines.sort_by_key(|l| l.start_ms);
+    for i in 0..lines.len().saturating_sub(1) {
+        let next_start = lines[i + 1].start_ms;
+        lines[i].end_ms = next_start.max(lines[i].start_ms);
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +244,22 @@ mod tests {
         assert_eq!(LyricLine::active_index(&lines, 1000), 0);
         assert_eq!(LyricLine::active_index(&lines, 4000), 1);
         assert_eq!(LyricLine::active_index(&lines, 9000), 1);
+    }
+
+    #[test]
+    fn parses_standard_and_enhanced_lrc() {
+        let sample = "\
+[ar:Laya]
+[00:01.50]Hello world
+[00:05.00]<00:05.00>Glow <00:05.45>tonight
+";
+        let parsed = parse_lrc(sample);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].start_ms, 1500);
+        assert_eq!(parsed[0].end_ms, 5000);
+        assert_eq!(parsed[0].text, "Hello world");
+        assert_eq!(parsed[1].text, "Glow tonight");
+        assert_eq!(parsed[1].words.len(), 2);
+        assert_eq!(parsed[1].words[1].start_ms, 5450);
     }
 }

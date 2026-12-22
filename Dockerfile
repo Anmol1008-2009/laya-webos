@@ -22,5 +22,7 @@ RUN set -eu; \
 
 ENV WEBOS_SDK=/opt/webos-sdk
 ENV CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER=/opt/webos-sdk/bin/arm-webos-linux-gnueabi-gcc
+ENV CC_armv7_unknown_linux_gnueabi=/opt/webos-sdk/bin/arm-webos-linux-gnueabi-gcc
+ENV AR_armv7_unknown_linux_gnueabi=/opt/webos-sdk/bin/arm-webos-linux-gnueabi-ar
 WORKDIR /work
 CMD ["cargo", "build", "--release", "--target", "armv7-unknown-linux-gnueabi", "--bin", "laya-webos"]

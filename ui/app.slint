@@ -102,6 +102,10 @@ export component App inherits Window {
     in-out property <bool> gapless: true;
     in-out property <float> volume: 1.0;
     in-out property <string> quality-badge: "24-bit / 192 kHz FLAC";
+    in-out property <string> now-title: "Midnight Echoes";
+    in-out property <string> now-artist: "Studio Reference";
+    in-out property <[string]> queue-items: [];
+    in-out property <[string]> search-results: [];
 
     callback select-screen(int);
     callback toggle-play();
@@ -109,6 +113,8 @@ export component App inherits Window {
     callback crossfade-changed(float);
     callback toggle-gapless();
     callback volume-changed(float);
+    callback search-changed(string);
+    callback select-track(int);
 
     // Ambient backdrop gradient inspired by Laya's ArtworkMeshBackdrop.
     Rectangle {
@@ -167,7 +173,7 @@ export component App inherits Window {
                     VerticalLayout {
                         padding: 12px;
                         spacing: 6px;
-                        Text { text: "Midnight Echoes"; color: #f5f5f7; font-size: 17px; font-weight: 600; }
+                        Text { text: root.now-title; color: #f5f5f7; font-size: 17px; font-weight: 600; overflow: elide; }
                         Text { text: root.quality-badge; color: root.accent-color; font-size: 13px; font-weight: 700; }
                     }
                 }
@@ -216,11 +222,29 @@ export component App inherits Window {
                 LineEdit {
                     font-size: 22px;
                     placeholder-text: "Search songs, albums, artists...";
+                    edited(text) => { root.search-changed(text); }
                 }
                 Text {
                     text: "Focus the box above to open the LG webOS on-screen keyboard.";
                     color: #a1a1aa;
-                    font-size: 18px;
+                    font-size: 16px;
+                }
+                for item[idx] in root.search-results : Rectangle {
+                    height: 54px;
+                    border-radius: 12px;
+                    background: s-touch.has-hover ? #ffffff1f : #ffffff0d;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        Text {
+                            text: item;
+                            color: #f5f5f7;
+                            font-size: 20px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    s-touch := TouchArea { clicked => { root.select-track(idx); } }
                 }
                 Rectangle { vertical-stretch: 1; }
             }
@@ -268,8 +292,8 @@ export component App inherits Window {
                         border-color: #ffffff2a;
                     }
 
-                    Text { text: "Midnight Echoes"; color: #ffffff; font-size: 30px; font-weight: 800; }
-                    Text { text: "Laya · " + root.quality-badge; color: #a1a1aa; font-size: 18px; }
+                    Text { text: root.now-title; color: #ffffff; font-size: 30px; font-weight: 800; overflow: elide; }
+                    Text { text: root.now-artist + " · " + root.quality-badge; color: #a1a1aa; font-size: 18px; overflow: elide; }
 
                     // Progress bar.
                     Rectangle {
@@ -335,9 +359,23 @@ export component App inherits Window {
                 spacing: 18px;
 
                 Text { text: "Up Next"; color: #ffffff; font-size: 34px; font-weight: 700; }
-                Text { text: "1. Midnight Echoes — 24/192 FLAC"; color: #f5f5f7; font-size: 22px; }
-                Text { text: "2. Velvet Horizon — 24/96 FLAC"; color: #a1a1aa; font-size: 22px; }
-                Text { text: "3. Quiet Signals — 16/44.1 FLAC"; color: #a1a1aa; font-size: 22px; }
+                for item[idx] in root.queue-items : Rectangle {
+                    height: 58px;
+                    border-radius: 12px;
+                    background: q-touch.has-hover ? #ffffff1f : #ffffff0d;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        Text {
+                            text: item;
+                            color: #f5f5f7;
+                            font-size: 21px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    q-touch := TouchArea { clicked => { root.select-track(idx); } }
+                }
                 Rectangle { vertical-stretch: 1; }
             }
 
